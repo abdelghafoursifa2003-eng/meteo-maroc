@@ -1,0 +1,490 @@
+<!DOCTYPE html>
+<html lang="fr">
+
+<head>
+    <meta charset="UTF-8">
+    <title>Météo Maroc - Dark Mode</title>
+
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;600;700;900&display=swap" rel="stylesheet">
+
+    <script src="https://unpkg.com/deck.gl@latest/dist.min.js"></script>
+    <script src="https://unpkg.com/maplibre-gl@2.4.0/dist/maplibre-gl.js"></script>
+    <link href="https://unpkg.com/maplibre-gl@2.4.0/dist/maplibre-gl.css" rel="stylesheet" />
+    <script src="https://d3js.org/d3.v7.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+
+    <style>
+        /* --- VARIABLES DE COULEUR --- */
+        
+         :root {
+            --bg-color: #1a1a1a;
+            --panel-bg: rgba(38, 38, 38, 0.95);
+            /* Fond des panneaux */
+            --text-light: #f0f0f0;
+            --text-muted: #aaaaaa;
+            --accent-green: #4CAF50;
+            /* Vert pour Lecture */
+            --accent-red: #F44336;
+            /* Rouge pour Pause */
+            --shadow-dark: #000000;
+        }
+        /* --- STYLES GÉNÉRAUX --- */
+        
+        body {
+            margin: 0;
+            padding: 0;
+            font-family: 'Inter', sans-serif;
+            overflow: hidden;
+            background-color: var(--bg-color);
+            color: var(--text-light);
+        }
+        
+        #container {
+            width: 100vw;
+            height: 100vh;
+            position: relative;
+            background-color: var(--bg-color);
+        }
+        
+        canvas {
+            cursor: default !important;
+        }
+        /* --- PANNEAUX DE CONTRÔLE ET TOOLTIP --- */
+        
+        #control-panel,
+        #tooltip-chart,
+        #legend {
+            position: absolute;
+            z-index: 10;
+            background: var(--panel-bg);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            border-radius: 16px;
+            box-shadow: 0 8px 30px rgba(0, 0, 0, 0.7), 0 0 0 1px rgba(255, 255, 255, 0.05) inset;
+            backdrop-filter: blur(10px);
+            -webkit-backdrop-filter: blur(10px);
+            transition: all 0.3s ease;
+        }
+        /* PANNEAU DE CONTRÔLE */
+        
+        #control-panel {
+            bottom: 40px;
+            left: 40px;
+            padding: 25px;
+            width: 350px;
+        }
+        
+        #control-panel h2 {
+            margin: 0 0 10px 0;
+            font-size: 22px;
+            font-weight: 700;
+            letter-spacing: -0.5px;
+        }
+        
+        #control-panel p {
+            font-size: 14px;
+            color: var(--text-muted);
+            margin-bottom: 15px;
+        }
+        
+        #date-display {
+            color: var(--text-light);
+            font-size: 16px;
+        }
+        
+        .btn-group {
+            display: flex;
+            gap: 15px;
+            margin-top: 20px;
+        }
+        
+        button {
+            flex: 1;
+            padding: 12px;
+            border: none;
+            border-radius: 10px;
+            cursor: pointer;
+            font-weight: 600;
+            color: var(--text-light);
+            transition: all 0.2s ease;
+            box-shadow: 0 2px 5px rgba(0, 0, 0, 0.5);
+            letter-spacing: 0.5px;
+        }
+        
+        #btn-play {
+            background-color: var(--accent-green);
+        }
+        
+        #btn-stop {
+            background-color: var(--accent-red);
+        }
+        
+        button:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 4px 10px rgba(0, 0, 0, 0.6);
+        }
+        
+        button:active {
+            transform: translateY(0);
+            box-shadow: 0 1px 3px rgba(0, 0, 0, 0.5) inset;
+        }
+        /* --- CURSEUR DE TEMPS (SLIDER) --- */
+        
+        #time-slider {
+            -webkit-appearance: none;
+            appearance: none;
+            width: 100%;
+            height: 8px;
+            background: rgba(255, 255, 255, 0.1);
+            border-radius: 4px;
+            cursor: pointer;
+            margin: 10px 0;
+        }
+        
+        #time-slider::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            appearance: none;
+            width: 18px;
+            height: 18px;
+            background: var(--text-light);
+            border-radius: 50%;
+            cursor: grab;
+            box-shadow: 0 0 5px rgba(0, 0, 0, 0.5);
+            transition: background 0.2s;
+        }
+        
+        #time-slider::-moz-range-thumb {
+            width: 18px;
+            height: 18px;
+            background: var(--text-light);
+            border: none;
+            border-radius: 50%;
+            cursor: grab;
+            box-shadow: 0 0 5px rgba(0, 0, 0, 0.5);
+            transition: background 0.2s;
+        }
+        /* --- TOOLTIP GRAPHIQUE --- */
+        
+        #tooltip-chart {
+            padding: 15px;
+            display: none;
+            width: 350px;
+            height: 250px;
+            color: var(--text-light);
+        }
+        /* --- LÉGENDE --- */
+        
+        #legend {
+            bottom: 40px;
+            right: 40px;
+            padding: 18px;
+            text-align: center;
+            width: 250px;
+            color: var(--text-light);
+        }
+        
+        #legend strong {
+            font-size: 14px;
+            font-weight: 600;
+            display: block;
+            margin-bottom: 8px;
+            color: var(--text-muted);
+        }
+        
+        #legend-bar {
+            width: 100%;
+            height: 25px;
+            margin: 10px 0;
+            border-radius: 6px;
+            background: linear-gradient(to right, #0077ff, #00ffff, #00ff00, #ffff00, #ff7700, #ff0000);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+        }
+        
+        .legend-labels {
+            display: flex;
+            justify-content: space-between;
+            font-weight: 400;
+            font-size: 12px;
+            color: var(--text-muted);
+            margin-top: 5px;
+        }
+        
+        .legend-labels span:nth-child(1) {
+            color: #0077ff;
+            font-weight: 600;
+        }
+        
+        .legend-labels span:nth-child(3) {
+            color: #ff0000;
+            font-weight: 600;
+        }
+    </style>
+</head>
+
+<body>
+
+    <div id="container"></div>
+    <div id="tooltip-chart">
+        <div style="width: 100%; height: 100%;">
+            <canvas id="weatherChart"></canvas>
+        </div>
+    </div>
+
+    <div id="control-panel">
+        <h2 style="color: var(--text-light);"><span style="color:var(--accent-green);">Météo</span> Maroc 🇲🇦</h2>
+        <p>Date : <span id="date-display" style="font-family:'monospace'; font-weight:bold;">...</span></p>
+
+        <input type="range" id="time-slider" min="0" max="100" value="0" disabled>
+
+        <div class="btn-group">
+            <button id="btn-play" onclick="playAnimation()">▶ Lecture</button>
+            <button id="btn-stop" onclick="stopAnimation()">⏹ Pause</button>
+        </div>
+    </div>
+
+    <div id="legend">
+        <strong>Température (°C)</strong>
+        <div id="legend-bar"></div>
+        <div class="legend-labels">
+            <span>0°C</span><span>20°C</span><span>40°C</span>
+        </div>
+    </div>
+
+    <script>
+        // --- CONSTANTES ET VARIABLES GLOBALES ---
+        const CONTOUR_URL = './maroc_contour.json';
+        const JSON_URL = './maroc_weather.json';
+        const HEATMAP_COLORS = [
+            [0, 0, 255],
+            [0, 255, 255],
+            [0, 255, 0],
+            [255, 255, 0],
+            [255, 0, 0]
+        ];
+
+        const MASK_COLOR = [26, 26, 26, 255];
+
+        let deckgl, fullData = [],
+            availableTimes = [],
+            historyData = {};
+        let chartInstance = null,
+            animationInterval = null;
+        let marocOutlineData = null;
+
+        // --- CHARGEMENT ASYNCHRONE DES DONNÉES (CONTOUR ET MÉTÉO) ---
+        async function loadData() {
+            try {
+                const contourRes = await fetch(CONTOUR_URL);
+                marocOutlineData = await contourRes.json();
+            } catch (error) {
+                console.error("Erreur de chargement ou de parsing du contour GeoJSON. Le masquage sera ignoré.", error);
+            }
+
+            try {
+                const weatherRes = await fetch(JSON_URL);
+                fullData = await weatherRes.json();
+            } catch (error) {
+                console.error("Erreur de chargement des données météo.", error);
+                return;
+            }
+
+            availableTimes = Array.from(new Set(fullData.map(d => d.time))).sort();
+
+            fullData.forEach(d => {
+                const key = d.latitude.toFixed(2) + ',' + d.longitude.toFixed(2);
+                if (!historyData[key]) historyData[key] = [];
+                historyData[key].push(d.t2m);
+            });
+
+            const slider = document.getElementById('time-slider');
+            slider.max = availableTimes.length - 1;
+            slider.disabled = false;
+            updateMap(0);
+        }
+
+        // --- CONFIGURATION DE LA CARTE (Centrage sur le Maroc en entier) ---
+        deckgl = new deck.DeckGL({
+            container: 'container',
+            mapStyle: null,
+            initialViewState: {
+                longitude: -7.0, // Nouvelle Longitude
+                latitude: 30.0, // Nouvelle Latitude
+                zoom: 4.8 // Nouveau Zoom
+            },
+            controller: true,
+            getCursor: () => 'default',
+            onViewStateChange: () => {
+                document.getElementById('tooltip-chart').style.display = 'none';
+            }
+        });
+
+        // Lancement du chargement
+        loadData();
+
+        function updateMap(timeIndex) {
+            const currentTime = availableTimes[timeIndex];
+            document.getElementById('date-display').innerText = currentTime.replace('T', ' ').slice(0, 16);
+            document.getElementById('time-slider').value = timeIndex;
+
+            const currentData = fullData.filter(d => d.time === currentTime);
+
+            // 1. Couche de masque inversé
+            const maskLayer = marocOutlineData ? new deck.GeoJsonLayer({
+                id: 'inverted-mask-layer',
+                data: marocOutlineData,
+                getFillColor: MASK_COLOR,
+                getLineColor: [0, 0, 0, 0],
+                parameters: {
+                    depthTest: false
+                }
+            }) : null;
+
+            // 2. Couche de contour
+            const marocBorderLayer = marocOutlineData ? new deck.GeoJsonLayer({
+                id: 'border-layer',
+                data: marocOutlineData,
+                lineWidthScale: 20,
+                getLineColor: [200, 200, 200, 255],
+                getLineWidth: 1,
+                getFillColor: [0, 0, 0, 0],
+                parameters: {
+                    depthTest: false
+                }
+            }) : null;
+
+
+            // 3. Couche de chaleur
+            const heatmapLayer = new deck.HeatmapLayer({
+                id: 'heatmap-layer',
+                data: currentData,
+                getPosition: d => [d.longitude, d.latitude],
+                getWeight: d => d.t2m,
+                radiusPixels: 60,
+                colorRange: HEATMAP_COLORS,
+                intensity: 1,
+                threshold: 0.05,
+                opacity: 0.8,
+                updateTriggers: {
+                    getWeight: [currentTime]
+                }
+            });
+
+            // 4. Couche d'interaction
+            const interactionLayer = new deck.ScatterplotLayer({
+                id: 'interaction-layer',
+                data: currentData,
+                getPosition: d => [d.longitude, d.latitude],
+                getRadius: 6000,
+                getFillColor: [0, 0, 0, 0],
+                pickable: true,
+                onHover: info => updateTooltip(info)
+            });
+
+            deckgl.setProps({
+                layers: [heatmapLayer, interactionLayer, marocBorderLayer, maskLayer].filter(l => l !== null)
+            });
+        }
+
+        function updateTooltip(info) {
+            const tooltip = document.getElementById('tooltip-chart');
+            if (!info.object) {
+                tooltip.style.display = 'none';
+                return;
+            }
+
+            tooltip.style.display = 'block';
+            tooltip.style.left = (info.x + 30) + 'px';
+            tooltip.style.top = (info.y - 270) + 'px';
+
+            const key = info.object.latitude.toFixed(2) + ',' + info.object.longitude.toFixed(2);
+            const series = historyData[key];
+
+            const ctx = document.getElementById('weatherChart').getContext('2d');
+            if (chartInstance) chartInstance.destroy();
+
+            chartInstance = new Chart(ctx, {
+                type: 'line',
+                data: {
+                    labels: availableTimes.map(t => t.slice(11, 16)),
+                    datasets: [{
+                        label: 'Température',
+                        data: series,
+                        borderColor: '#e74c3c',
+                        borderWidth: 3,
+                        pointRadius: 3,
+                        pointBackgroundColor: '#e74c3c',
+                        tension: 0.4,
+                        fill: true,
+                        backgroundColor: 'rgba(231, 76, 60, 0.1)'
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    animation: false,
+                    scales: {
+                        x: {
+                            ticks: {
+                                color: '#bbbbbb'
+                            },
+                            grid: {
+                                color: 'rgba(255, 255, 255, 0.1)'
+                            }
+                        },
+                        y: {
+                            display: true,
+                            beginAtZero: false,
+                            ticks: {
+                                color: '#bbbbbb',
+                                callback: function(value) {
+                                    return value + '°C';
+                                }
+                            },
+                            grid: {
+                                color: 'rgba(255, 255, 255, 0.1)'
+                            }
+                        }
+                    },
+                    plugins: {
+                        legend: {
+                            display: false
+                        },
+                        title: {
+                            display: true,
+                            text: `Tendance 24h (${key})`,
+                            color: '#bbbbbb',
+                            font: {
+                                size: 16,
+                                weight: '600'
+                            }
+                        }
+                    }
+                }
+            });
+        }
+
+        function playAnimation() {
+            if (animationInterval) return;
+            let idx = parseInt(document.getElementById('time-slider').value);
+            animationInterval = setInterval(() => {
+                idx = (idx + 1) % availableTimes.length;
+                updateMap(idx);
+            }, 150);
+            document.getElementById('btn-play').style.background = '#81c784';
+            document.getElementById('btn-stop').style.background = 'var(--accent-red)';
+        }
+
+        function stopAnimation() {
+            clearInterval(animationInterval);
+            animationInterval = null;
+            document.getElementById('btn-play').style.background = 'var(--accent-green)';
+            document.getElementById('btn-stop').style.background = '#ef9a9a';
+        }
+
+        document.getElementById('time-slider').addEventListener('input', e => {
+            stopAnimation();
+            updateMap(parseInt(e.target.value));
+        });
+    </script>
+</body>
+
+</html>
